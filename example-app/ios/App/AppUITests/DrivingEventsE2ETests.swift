@@ -185,7 +185,9 @@ final class DrivingEventsE2ETests: XCTestCase {
         sleep(2)
 
         // Verify service actually started — the 'start' event sets service-status to "running"
-        let statusPred = NSPredicate(format: "label == 'running'")
+        // Newer WebKit exposes the inline "Status: <span>" line as one static
+        // text, so accept the whole line as well as the bare span value.
+        let statusPred = NSPredicate(format: "label == 'running' OR label CONTAINS 'Status: running'")
         let statusEl = webView.staticTexts.matching(statusPred).firstMatch
         if !statusEl.waitForExistence(timeout: 15) {
             // Dump accessibility tree to diagnose
