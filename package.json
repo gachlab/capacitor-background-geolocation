@@ -1,7 +1,7 @@
 {
   "name": "@gachlab/capacitor-background-geolocation",
   "version": "4.1.2",
-  "description": "Capacitor 8+ plugin for accurate background geolocation tracking, driving-event detection, sync queue and OEM diagnostics on iOS and Android.",
+  "description": "Capacitor 9+ plugin for accurate background geolocation tracking, driving-event detection, sync queue and OEM diagnostics on iOS and Android.",
   "main": "dist/plugin.cjs.js",
   "module": "dist/esm/index.js",
   "types": "dist/esm/index.d.ts",
@@ -61,26 +61,26 @@
     "background-location"
   ],
   "devDependencies": {
-    "@capacitor/android": "^8.4.1",
-    "@capacitor/cli": "^8.4.1",
-    "@capacitor/core": "^8.4.1",
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/cli": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
     "@capacitor/docgen": "^0.3.1",
-    "@capacitor/ios": "^8.4.1",
+    "@capacitor/ios": "^9.0.0",
     "@ionic/eslint-config": "^0.4.0",
     "@ionic/prettier-config": "^4.0.0",
     "@playwright/test": "^1.61.1",
-    "@types/node": "^20.0.0",
+    "@types/node": "^24.10.1",
     "c8": "^11.0.0",
     "esbuild": "^0.28.0",
     "eslint": "^8.57.1",
-    "prettier": "^3.3.3",
-    "rimraf": "^6.0.1",
-    "rollup": "^4.22.0",
+    "prettier": "^3.6.2",
+    "rimraf": "^6.1.0",
+    "rollup": "^4.53.2",
     "tsx": "^4.22.3",
     "typescript": "7.0.1-rc"
   },
   "peerDependencies": {
-    "@capacitor/core": ">=8.0.0"
+    "@capacitor/core": ">=9.0.0"
   },
   "capacitor": {
     "ios": {

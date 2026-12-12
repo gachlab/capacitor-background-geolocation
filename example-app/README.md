@@ -3,7 +3,7 @@
 
 # Background Geolocation Example
 
-Minimal Capacitor 8 host app for `@gachlab/capacitor-background-geolocation`.
+Minimal Capacitor 9 host app for `@gachlab/capacitor-background-geolocation`.
 
 ## Quick start
 

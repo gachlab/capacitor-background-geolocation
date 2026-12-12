@@ -16,7 +16,7 @@ Pod::Spec.new do |s|
   s.author = package['author']
   s.source = { :git => source_git, :tag => s.version.to_s }
   s.source_files = 'ios/Sources/**/*.swift'
-  s.ios.deployment_target = '14.0'
+  s.ios.deployment_target = '16.0'
   s.dependency 'Capacitor'
   s.swift_version = '5.9'
   s.frameworks = 'CoreLocation', 'CoreMotion', 'UIKit', 'Network', 'UserNotifications'

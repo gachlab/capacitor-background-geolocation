@@ -117,10 +117,15 @@ jobs:
 
   ios:
     name: iOS — unit tests + E2E
-    runs-on: macos-15
+    # Capacitor 9 requires Xcode 27+, which the GitHub-hosted macos-15 image does not
+    # ship. Same self-hosted Mac mini as the Android job and as the iOS jobs of the
+    # other gachlab plugins (warm simulators and SPM cache between runs).
+    runs-on: [self-hosted, mac-mini]
     timeout-minutes: 60
     needs: web
     steps:
+      - name: Setup PATH
+        run: echo "/opt/homebrew/bin" >> $GITHUB_PATH
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:

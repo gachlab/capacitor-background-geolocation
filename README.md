@@ -5,9 +5,9 @@
 
 [![npm version](https://img.shields.io/npm/v/@gachlab/capacitor-background-geolocation.svg)](https://www.npmjs.com/package/@gachlab/capacitor-background-geolocation)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Capacitor](https://img.shields.io/badge/Capacitor-8%2B-119EFF.svg)](https://capacitorjs.com/)
+[![Capacitor](https://img.shields.io/badge/Capacitor-9%2B-119EFF.svg)](https://capacitorjs.com/)
 
-Capacitor 8+ plugin for accurate background geolocation tracking on iOS and Android.
+Capacitor 9+ plugin for accurate background geolocation tracking on iOS and Android.
 
 **v3** exposes a **composed facade**: instead of ~46 flat methods and stringly-typed
 `addListener` calls, you get cohesive sub-APIs (`bg.tracking`, `bg.locations`,
@@ -309,9 +309,9 @@ throw `CapabilityError` — gate with `bg.supports('driverIntelligence')`.
 
 ## Compatibility
 
-- Capacitor `>=8.0.0`
-- iOS `>=14.0`
-- Android API `>=23` (Android 6.0)
+- Capacitor `>=9.0.0`
+- iOS `>=16.0`
+- Android API `>=26` (Android 8.0)
 - Web: foreground only via `navigator.geolocation`
 
 ## Migration
