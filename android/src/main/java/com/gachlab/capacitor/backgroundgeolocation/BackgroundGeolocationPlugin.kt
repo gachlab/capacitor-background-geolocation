@@ -69,6 +69,19 @@ class BackgroundGeolocationPlugin : Plugin() {
         BGLog.init(bridge.activity.applicationContext)
         facade = BGFacade(bridge.activity.applicationContext)
         facade.init(::handleServiceEvent)
+        // Transitions that came while no plugin was attached (a broadcast that
+        // started the process on its own). Retained, so the app's listeners get
+        // them once they subscribe.
+        facade.drainPendingGeofenceEvents().forEach { emitGeofence(it) }
+    }
+
+    /**
+     * Retained until consumed: a transition is the event a background start
+     * exists for, and on that start the WebView subscribes after it arrives.
+     */
+    private fun emitGeofence(payload: org.json.JSONObject) {
+        val name = com.gachlab.geolocation.GeofenceEventPayload.eventName(payload.optString("action"))
+        notifyListeners(name, JSObject.fromJSONObject(payload), true)
     }
 
     override fun handleOnPause() {
@@ -174,15 +187,10 @@ class BackgroundGeolocationPlugin : Plugin() {
                 // needs the same one — it used to be inline here, and the other
                 // exit returned the raw preference instead.
                 JSObject().apply { put("reason", ServiceEvent.publicReason(event.reason)) })
-            is ServiceEvent.GeofenceEnter     -> notifyListeners("geofenceEnter",
-                JSObject().apply { put("id", event.geofenceId); put("action", "enter")
-                    event.loc?.let { put("location", it.toJSONObjectWithId()) } })
-            is ServiceEvent.GeofenceExit      -> notifyListeners("geofenceExit",
-                JSObject().apply { put("id", event.geofenceId); put("action", "exit")
-                    event.loc?.let { put("location", it.toJSONObjectWithId()) } })
-            is ServiceEvent.GeofenceDwell     -> notifyListeners("geofenceDwell",
-                JSObject().apply { put("id", event.geofenceId); put("action", "dwell")
-                    event.loc?.let { put("location", it.toJSONObjectWithId()) } })
+            is ServiceEvent.GeofenceEnter,
+            is ServiceEvent.GeofenceExit,
+            is ServiceEvent.GeofenceDwell     ->
+                com.gachlab.geolocation.GeofenceEventPayload.toJson(event)?.let { emitGeofence(it) }
             is ServiceEvent.GeofenceError     -> notifyListeners("geofenceError",
                 JSObject().apply { event.geofenceId?.let { put("id", it) }; put("message", event.message) })
             ServiceEvent.AbortRequested       -> notifyListeners("abortRequested",     JSObject())

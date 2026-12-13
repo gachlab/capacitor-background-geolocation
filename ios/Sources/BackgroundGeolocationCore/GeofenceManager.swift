@@ -47,13 +47,27 @@ public final class GeofenceManager {
     private var monitoredIds: Set<String> = []
     /// Geofences the device is currently inside — dedups repeated `.satisfied`
     /// reports (e.g. on re-registration at launch).
-    private var insideRegions: Set<String> = []
+    ///
+    /// Persisted: an EXIT is only emitted for a region we were inside, and the
+    /// launch that matters most is a fresh process woken FOR that exit. Kept in
+    /// memory alone, the set is empty there and the exit is taken for an initial
+    /// "outside" reading and dropped.
+    private var insideRegions: Set<String> = [] {
+        didSet { UserDefaults.standard.set(Array(insideRegions), forKey: Self.insideKey) }
+    }
     /// Enter timestamp per pending-dwell region; the single source of truth that a
-    /// DWELL is still owed (cleared once fired, on exit, or on removal).
-    private var dwellEnterAt: [String: Date] = [:]
+    /// DWELL is still owed (cleared once fired, on exit, or on removal). Persisted
+    /// for the same reason: a dwell owed when the process went away is still owed.
+    private var dwellEnterAt: [String: Date] = [:] {
+        didSet {
+            UserDefaults.standard.set(dwellEnterAt.mapValues { $0.timeIntervalSince1970 }, forKey: Self.dwellKey)
+        }
+    }
     private var dwellTimers: [String: Timer] = [:]
 
     private static let userDefaultsKey = "gachlab_geofences"
+    private static let insideKey = "gachlab_geofences_inside"
+    private static let dwellKey = "gachlab_geofences_dwell_since"
 
     private init() {
         loadFromDefaults()
@@ -65,6 +79,10 @@ public final class GeofenceManager {
         Self.releaseRegionsFromEarlierVersions(ids: Set(geofences.keys))
         monitor.prune(keeping: Set(geofences.keys))
         reRegisterMonitored()
+        // A dwell that was owed when the last process ended: its timer died with
+        // it. Fires at the latest one loitering delay from now, or earlier from
+        // `evaluateDwell` once a fix shows the delay has passed.
+        dwellEnterAt.keys.compactMap { geofences[$0] }.forEach { startDwellTimer(for: $0) }
     }
 
     // MARK: - Public API
@@ -217,11 +235,19 @@ public final class GeofenceManager {
     }
 
     private func loadFromDefaults() {
-        guard let dataArray = UserDefaults.standard.array(forKey: Self.userDefaultsKey) as? [Data] else { return }
-        dataArray.forEach {
+        let defaults = UserDefaults.standard
+        (defaults.array(forKey: Self.userDefaultsKey) as? [Data] ?? []).forEach {
             if let gf = try? JSONDecoder().decode(BGGeofence.self, from: $0) {
                 geofences[gf.id] = gf
             }
         }
+        // Only for geofences that still exist: the list can be cleared without
+        // this manager (the example app's UI-test reset does exactly that).
+        let inside = defaults.stringArray(forKey: Self.insideKey) ?? []
+        insideRegions = Set(inside.filter { geofences[$0] != nil })
+        let dwell = defaults.dictionary(forKey: Self.dwellKey) as? [String: Double] ?? [:]
+        dwellEnterAt = dwell
+            .filter { geofences[$0.key] != nil }
+            .mapValues { Date(timeIntervalSince1970: $0) }
     }
 }

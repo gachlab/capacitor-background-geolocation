@@ -16,6 +16,13 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         Log.d(TAG, "Boot completed")
+        // Play services forgets every geofence on reboot. Give them back now,
+        // whatever happens to tracking below: geofencing does not depend on it.
+        try {
+            GeofenceManager.restore(context)
+        } catch (e: Exception) {
+            Log.w(TAG, "could not restore geofences on boot: ${e.message}")
+        }
         try {
             val config = ConfigDAO(context).retrieveConfig() ?: return
             // Either the user asked for start-on-boot, or tracking was actually

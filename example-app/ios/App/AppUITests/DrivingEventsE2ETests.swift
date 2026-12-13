@@ -2,6 +2,7 @@
 // Copyright (c) 2026 gachlab
 
 import XCTest
+import CoreLocation
 
 // End-to-end driving-events tests for iOS Simulator.
 //
@@ -130,6 +131,39 @@ final class DrivingEventsE2ETests: XCTestCase {
         app.activate()
         XCTAssert(waitForEvent("event:geofenceDwell", timeout: 30),
                   "DWELL did not survive the background transition")
+        clearGeofences()
+    }
+
+    // The case the native start-up exists for (Capacitor 9). With the SwiftUI
+    // template the plugin loads only once the bridge view appears, so a
+    // transition that happens while the app is not running reached nothing: the
+    // CLMonitor was rebuilt too late, and its event went out before JavaScript
+    // subscribed. Now the monitor is rebuilt at launch, the event is stored, and
+    // it is handed over (retained) once the plugin loads.
+    //
+    // Run on its own, with the script's GPS loop stopped: it drives the location
+    // itself, and the loop would put the device back inside the region.
+    func testGeofenceExitWhileTerminatedReachesJavaScriptOnNextLaunch() throws {
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 37.3349, longitude: -122.009))
+        tapConfigure()
+        tapStart()
+        clearGeofences()
+        tapGeofenceButton("GF: enter-here")
+        let entered = try waitForEnterOrSkipIfUnsupported(timeout: 30)
+        XCTAssert(entered, "ENTER not fired before terminating")
+
+        app.terminate()
+        // ~7 km north: well outside the 200 m region.
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 37.40, longitude: -122.009))
+        Thread.sleep(forTimeInterval: 15)
+
+        // No reset argument: it would wipe the stored geofences before the
+        // monitor is rebuilt, which is exactly what must survive here.
+        app.launchArguments = []
+        app.activate()
+        XCTAssert(app.webViews.firstMatch.waitForExistence(timeout: 20), "WebView did not load after relaunch")
+        XCTAssert(waitForEvent("event:geofenceExit", timeout: 30),
+                  "EXIT that happened while terminated never reached JavaScript")
         clearGeofences()
     }
 

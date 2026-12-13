@@ -44,11 +44,22 @@ object GeofenceManager {
 
     fun init(context: Context, listener: (ServiceEvent) -> Unit) {
         eventListener = listener
-        geofencingClient = LocationServices.getGeofencingClient(context)
-        pendingIntent = buildPendingIntent(context)
-        loadFromPrefs(context)
+        restore(context)
+    }
+
+    /**
+     * Load the stored geofences and hand them to Play services again, with no
+     * listener needed. Play services forgets every geofence on reboot, so the
+     * boot receiver calls this: before, they came back only once the app was
+     * opened and the plugin loaded. Idempotent — re-adding an id replaces it.
+     */
+    fun restore(context: Context) {
+        val app = context.applicationContext
+        if (geofencingClient == null) geofencingClient = LocationServices.getGeofencingClient(app)
+        if (pendingIntent == null) pendingIntent = buildPendingIntent(app)
+        loadFromPrefs(app)
         if (geofences.isNotEmpty()) {
-            registerWithGms(context, geofences.values.toList())
+            registerWithGms(app, geofences.values.toList())
         }
     }
 
@@ -87,8 +98,14 @@ object GeofenceManager {
 
     // ── Internal — called by GeofenceBroadcastReceiver ────────────────────────
 
-    internal fun dispatch(event: ServiceEvent) {
-        eventListener?.invoke(event)
+    /**
+     * With no listener (the broadcast started the process on its own, or the
+     * plugin is not loaded) a transition is stored for the next plugin load
+     * instead of dropped.
+     */
+    internal fun dispatch(context: Context, event: ServiceEvent) {
+        val listener = eventListener
+        if (listener != null) listener(event) else PendingGeofenceEvents.append(context, event)
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
@@ -112,7 +129,7 @@ object GeofenceManager {
                     .build()
             } catch (e: Exception) {
                 Log.w(TAG, "Invalid geofence ${gf.id}: ${e.message}")
-                dispatch(ServiceEvent.GeofenceError(gf.id, "Invalid geofence: ${e.message}"))
+                dispatch(context, ServiceEvent.GeofenceError(gf.id, "Invalid geofence: ${e.message}"))
                 null
             }
         }
@@ -126,7 +143,7 @@ object GeofenceManager {
             ?.addOnSuccessListener { Log.d(TAG, "Registered ${gmsGeofences.size} geofence(s)") }
             ?.addOnFailureListener {
                 Log.w(TAG, "addGeofences failed: ${it.message}")
-                dispatch(ServiceEvent.GeofenceError(null, "addGeofences failed: ${it.message}"))
+                dispatch(context, ServiceEvent.GeofenceError(null, "addGeofences failed: ${it.message}"))
             }
     }
 

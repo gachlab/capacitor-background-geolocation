@@ -84,7 +84,9 @@ jobs:
           profile: Nexus 6
           avd-name: android-e2e
           force-avd-creation: false
-          emulator-options: -no-window -no-audio -no-boot-anim
+          # The self-hosted runner reuses one AVD across repos; never write its
+          # snapshot back, or the next job inherits whatever app/state this one left.
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot-save
           enable-hw-acceleration: true
           script: >-
             .github/scripts/e2e-background-survival.sh &&
@@ -160,6 +162,12 @@ jobs:
       - name: E2E driving events
         run: .github/scripts/e2e-ios-driving-events.sh
       - name: E2E geofencing
+        # Pinned to iOS 26: the iOS 27 simulator's locationd does not offer the
+        # circular fence type at all (CLMonitor reports conditionUnsupported), so
+        # on it every geofence test can only skip. Needs the iOS 26 runtime on
+        # the runner.
+        env:
+          SIMULATOR_OS: iOS-26
         run: .github/scripts/e2e-ios-geofencing.sh
       - name: Upload xcresult on failure
         if: failure()

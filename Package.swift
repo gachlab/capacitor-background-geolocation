@@ -25,11 +25,19 @@ let package = Package(
                 .linkedFramework("UserNotifications")
             ]
         ),
+        // ObjC only because Swift has no `+load`: runs the native start-up on
+        // every launch (see BGBootstrap). Linked through the plugin target.
+        .target(
+            name: "BackgroundGeolocationBootstrap",
+            path: "ios/Sources/BackgroundGeolocationBootstrap",
+            linkerSettings: [.linkedFramework("UIKit")]
+        ),
         .target(
             name: "BackgroundGeolocationPlugin",
             dependencies: [
                 .product(name: "Capacitor", package: "capacitor"),
-                "BackgroundGeolocationCore"
+                "BackgroundGeolocationCore",
+                "BackgroundGeolocationBootstrap"
             ],
             path: "ios/Sources/BackgroundGeolocationPlugin"),
         .testTarget(

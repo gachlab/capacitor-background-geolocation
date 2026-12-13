@@ -88,10 +88,11 @@ public class BackgroundGeolocationPlugin: CAPPlugin, CAPBridgedPlugin, LocationP
         // Build the shared managers here, on main, before any plugin call can reach
         // them from Capacitor's queue. A `static let` first touched off main would
         // wait on main inside its one-time initializer; if main touched it at the
-        // same moment, both would wait forever. `BGFacade()` below covers
-        // `GeofenceManager.shared`.
+        // same moment, both would wait forever. `BGFacade.shared` below covers
+        // `GeofenceManager.shared`. `BGBootstrap` has usually built them already
+        // at launch; this keeps a host without that launch hook safe too.
         _ = BGLocationManager.shared
-        let f = BGFacade()
+        let f = BGFacade.shared
         f.delegate = self
         facade = f
         drivingDetector.delegate = self
@@ -122,6 +123,10 @@ public class BackgroundGeolocationPlugin: CAPPlugin, CAPBridgedPlugin, LocationP
         nc.addObserver(self, selector: #selector(onFallbackActivatedN(_:)), name: .BGFallbackActivated, object: nil)
         nc.addObserver(self, selector: #selector(onIdleStartN(_:)), name: .BGIdleStart, object: nil)
         nc.addObserver(self, selector: #selector(onIdleEndN(_:)),   name: .BGIdleEnd,   object: nil)
+        // Transitions that came while no plugin was attached (a background
+        // relaunch with no scene, or before this load). Retained, so the app's
+        // listeners get them once they subscribe.
+        handOverPendingGeofenceEvents(from: f)
         nc.addObserver(self, selector: #selector(onGeofenceN(_:)), name: .BGGeofenceEnter, object: nil)
         nc.addObserver(self, selector: #selector(onGeofenceN(_:)), name: .BGGeofenceExit,  object: nil)
         nc.addObserver(self, selector: #selector(onGeofenceN(_:)), name: .BGGeofenceDwell, object: nil)
@@ -986,21 +991,26 @@ public class BackgroundGeolocationPlugin: CAPPlugin, CAPBridgedPlugin, LocationP
         notifyListeners("iosFallbackActivated", data: ["strategy": strategy])
     }
 
-    @objc private func onGeofenceN(_ note: Notification) {
+    /// Internal, not private, for the tests: `load()` itself cannot run in the
+    /// test host (it builds a background-capable location manager).
+    @objc func onGeofenceN(_ note: Notification) {
         guard let id = note.userInfo?["id"] as? String,
               let rawAction = note.userInfo?["action"] as? String else { return }
-        let action = rawAction.lowercased() // v3 clean output: enter/exit/dwell
-        var p: [String: Any] = ["id": id, "action": action]
-        if let loc = note.userInfo?["location"] as? BGLocation {
-            p["location"] = loc.toDictionaryWithId()
+        emitGeofence(GeofenceEventPayload.make(
+            id: id, action: rawAction, location: note.userInfo?["location"] as? BGLocation))
+    }
+
+    func handOverPendingGeofenceEvents(from facade: BGFacade) {
+        for payload in facade.drainPendingGeofenceEvents() {
+            emitGeofence(payload)
         }
-        let eventName: String
-        switch action {
-        case "enter": eventName = "geofenceEnter"
-        case "exit":  eventName = "geofenceExit"
-        default:      eventName = "geofenceDwell"
-        }
-        notifyListeners(eventName, data: p)
+    }
+
+    /// Retained until consumed: a transition is the event a background launch
+    /// exists for, and on that launch the WebView subscribes after it arrives.
+    private func emitGeofence(_ payload: [String: Any]) {
+        let action = payload["action"] as? String ?? ""
+        notifyListeners(GeofenceEventPayload.eventName(for: action), data: payload, retainUntilConsumed: true)
     }
 
     /// Surfaces a geofence registration/monitoring failure (e.g. the iOS 19-region cap

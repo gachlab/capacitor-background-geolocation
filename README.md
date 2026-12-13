@@ -44,6 +44,24 @@ Add to `ios/App/App/Info.plist`:
 </array>
 ```
 
+### Launches without the WebView
+
+Nothing to add to your `AppDelegate`. With the Capacitor 9 SwiftUI template the
+bridge — and so the plugin — only loads once `CapacitorView` is on screen, and a
+relaunch for a location event may never put it there. The plugin therefore starts
+natively on every launch:
+
+- it rebuilds its `CLMonitor`s, so the geofence or stationary-area event that
+  woke the app is received;
+- with `survival.stopOnTerminate: false`, a shift that was running when the
+  process went away resumes natively (locations are still sent to your `url`);
+- geofence events that arrive while no plugin is loaded are stored (the newest 50)
+  and delivered to your listeners at the next load.
+
+Android does the same with the last point (a Play services broadcast can start the
+process on its own), and re-registers geofences after a reboot, since Play
+services forgets them.
+
 ## Android setup
 
 Add to `android/app/src/main/AndroidManifest.xml` (inside `<manifest>`):

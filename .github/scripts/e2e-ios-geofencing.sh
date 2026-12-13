@@ -50,8 +50,22 @@ for rt,devs in sorted(d['devices'].items(), reverse=True):
         if dev.get('isAvailable') and '${SIM_NAME}' in dev['name'] and ('${SIM_OS}' == '' or '${SIM_OS}' in rt):
             print(dev['udid']); exit()
 ")
+  # A pinned OS with its runtime installed but no device on it: make one, so the
+  # runner does not depend on a simulator someone created by hand.
+  if [ -z "${UDID:-}" ] && [ -n "${SIM_OS}" ]; then
+    RUNTIME=$(xcrun simctl list runtimes available --json \
+      | python3 -c "
+import json,sys
+ids=[r['identifier'] for r in json.load(sys.stdin)['runtimes'] if '${SIM_OS}' in r['identifier']]
+print(sorted(ids)[-1] if ids else '')
+")
+    if [ -n "${RUNTIME}" ]; then
+      log "Creating '${SIM_NAME} Pro' on ${RUNTIME}…"
+      UDID=$(xcrun simctl create "${SIM_NAME} Pro" "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro" "${RUNTIME}")
+    fi
+  fi
 fi
-[ -z "${UDID:-}" ] && { echo "ERROR: no simulator matching '${SIM_NAME}'" >&2; exit 1; }
+[ -z "${UDID:-}" ] && { echo "ERROR: no simulator matching '${SIM_NAME}' ${SIM_OS:+on ${SIM_OS} (is that runtime installed?)}" >&2; exit 1; }
 log "Using simulator UDID: ${UDID}"
 
 STATE=$(xcrun simctl list devices --json \
@@ -108,7 +122,7 @@ sleep 3
 # 4. Run geofence XCUITests
 # ---------------------------------------------------------------------------
 RESULT_BUNDLE="/tmp/e2e-ios-geofencing.xcresult"
-rm -rf "${RESULT_BUNDLE}"
+rm -rf "${RESULT_BUNDLE}" "${RESULT_BUNDLE}-terminated"
 LOG=/tmp/e2e-ios-geofencing.log
 
 set +e
@@ -124,6 +138,29 @@ xcodebuild test-without-building \
   2>&1 | tee "${LOG}" \
        | grep -E "(Test Case|error:|XCTAssert|\\*\\* TEST|Executed)" || true
 XCODE_EXIT=${PIPESTATUS[0]}
+set -e
+
+# ---------------------------------------------------------------------------
+# 5. Transition while terminated → delivered on next launch
+# ---------------------------------------------------------------------------
+# This test moves the device itself (XCUIDevice.location); the stationary loop
+# would keep putting it back inside the region, so stop it first.
+log "Stopping GPS injection for the terminated-app test…"
+kill "${GPS_PID}" 2>/dev/null || true
+wait "${GPS_PID}" 2>/dev/null || true
+xcrun simctl location "${UDID}" clear 2>/dev/null || true
+
+set +e
+xcodebuild test-without-building \
+  -project "${EXAMPLE_IOS}/App.xcodeproj" \
+  -scheme "${SCHEME}" \
+  -destination "id=${UDID}" \
+  -resultBundlePath "${RESULT_BUNDLE}-terminated" \
+  -only-testing:AppUITests/DrivingEventsE2ETests/testGeofenceExitWhileTerminatedReachesJavaScriptOnNextLaunch \
+  SIMULATOR_UDID="${UDID}" \
+  2>&1 | tee -a "${LOG}" \
+       | grep -E "(Test Case|error:|XCTAssert|\\*\\* TEST|Executed)" || true
+[ "${PIPESTATUS[0]}" -ne 0 ] && XCODE_EXIT=1
 set -e
 
 PASS=$(grep -c "Test Case '.*' passed (" "${LOG}" 2>/dev/null || true); PASS=${PASS:-0}

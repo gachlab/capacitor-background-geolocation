@@ -19,6 +19,14 @@ public enum BGError: Error {
 
 public final class BGFacade: NSObject {
 
+    /// The one facade of the process. The plugin attaches to it on `load()` and
+    /// `BGBootstrap` uses it at launch, before (or without) any plugin, so both
+    /// see the same running state. First touch must be on main (see the plugin's
+    /// `load()`).
+    public static let shared = BGFacade()
+
+    /// Set by the plugin. While it is nil no JavaScript can hear an event, so
+    /// geofence transitions are stored for the next load instead.
     public weak var delegate: LocationProviderDelegate?
     public var drivingTripActive: Bool = false
 
@@ -35,6 +43,8 @@ public final class BGFacade: NSObject {
     private var heartbeatTimer: Timer?
     private var locationProvider: LocationProvider?
     private var sensorFusion: SensorFusionDetector?
+    private let runState: TrackingRunState
+    private let pendingGeofenceEvents: PendingGeofenceEvents
 
     // Pending driving events (buffer when no simultaneous GPS fix)
     private let pendingDrivingEventsLock = NSLock()
@@ -44,7 +54,13 @@ public final class BGFacade: NSObject {
 
     // MARK: - Init
 
-    public override init() {
+    public convenience override init() {
+        self.init(runState: TrackingRunState(), pendingGeofenceEvents: PendingGeofenceEvents())
+    }
+
+    init(runState: TrackingRunState, pendingGeofenceEvents: PendingGeofenceEvents) {
+        self.runState = runState
+        self.pendingGeofenceEvents = pendingGeofenceEvents
         super.init()
         buffer.clear()   // fresh hub lifecycle starts with no cached fix
         publisher.delegate = self
@@ -183,6 +199,7 @@ public final class BGFacade: NSObject {
         }
 
         _isStarted = true
+        runState.shouldRun = true
         scheduleHeartbeat()
         configureSensorFusion()
         sensorFusion?.start()
@@ -192,6 +209,9 @@ public final class BGFacade: NSObject {
     }
 
     public func stop() throws {
+        // Before the guard: a stop asked of a process that did not resume the
+        // shift (stopOnTerminate true) still ends it for every later launch.
+        runState.shouldRun = false
         guard _isStarted else { return }
 
         cancelHeartbeat()
@@ -205,6 +225,33 @@ public final class BGFacade: NSObject {
 
         _isStarted = false
         BGLog.shared.i("Service stopped")
+    }
+
+    /// Resume a shift the process was running when it went away, without any
+    /// JavaScript: called by `BGBootstrap` at launch.
+    ///
+    /// Only with `stopOnTerminate: false`, the one configuration that asks for
+    /// tracking to outlive the app. With the default `true`, a process the
+    /// system killed mid-shift (no `applicationWillTerminate`, so the flag is
+    /// still raised) stays stopped, as it always has.
+    public func resumeIfItWasRunning() {
+        guard shouldResumeAtLaunch() else { return }
+        do {
+            try start()
+            BGLog.shared.i("resumed tracking natively at launch")
+        } catch {
+            BGLog.shared.w("could not resume tracking at launch: \(error)")
+        }
+    }
+
+    func shouldResumeAtLaunch() -> Bool {
+        !_isStarted && runState.shouldRun && getConfig().stopOnTerminate == false
+    }
+
+    /// Geofence events stored while no plugin was attached, oldest first, as
+    /// `GeofenceEventPayload` dictionaries. Taking them forgets them.
+    public func drainPendingGeofenceEvents() -> [[String: Any]] {
+        pendingGeofenceEvents.drain()
     }
 
     // MARK: - Location services status
@@ -485,6 +532,10 @@ public final class BGFacade: NSObject {
         case .enter: notifName = .BGGeofenceEnter
         case .exit:  notifName = .BGGeofenceExit
         case .dwell: notifName = .BGGeofenceDwell
+        }
+        if delegate == nil {
+            pendingGeofenceEvents.append(GeofenceEventPayload.make(
+                id: event.geofenceId, action: event.transition.rawValue, location: location))
         }
         var info: [String: Any] = ["id": event.geofenceId, "action": event.transition.rawValue]
         if let loc = location { info["location"] = loc }

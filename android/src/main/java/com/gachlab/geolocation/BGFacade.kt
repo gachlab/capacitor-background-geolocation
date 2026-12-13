@@ -94,6 +94,13 @@ class BGFacade(private val context: Context) {
         GeofenceManager.init(context.applicationContext, ::dispatch)
     }
 
+    /**
+     * Geofence transitions stored while no plugin was attached (see
+     * [PendingGeofenceEvents]), oldest first. Taking them forgets them.
+     */
+    fun drainPendingGeofenceEvents(): List<org.json.JSONObject> =
+        PendingGeofenceEvents.drain(context)
+
     fun destroy() {
         pluginListener = null
         cancelCurrentLocation() // bumps the generation + drains waiters, so a task still dispatching aborts too
