@@ -6,6 +6,71 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-13
+
+### BREAKING
+
+Capacitor 9 release (#76). Apps must be on Capacitor 9, and on iOS 17, to
+upgrade.
+
+- **Capacitor 9 required:** peer dependency `@capacitor/core >=9.0.0`.
+  `Package.swift` depends on `ionic-team/capacitor` from 9.0.0, without the
+  Cordova product.
+- **iOS 17 minimum** (was 14). Geofencing now runs on `CLMonitor` only, which
+  needs iOS 17; Capacitor 9 itself would allow 16.
+- **Android:** `minSdk` 26 and `compileSdk` 37, built with AGP 9.4.1 and
+  Gradle 9.8.2. WorkManager goes to 2.11.2, because below 2.10 it relies on
+  keep rules that AGP 9's R8 no longer honours.
+- **Geofence events are emitted with `retainUntilConsumed`.** A geofence event
+  that fires before JS calls `addListener` is now delivered when it does,
+  instead of being lost. A listener added late can therefore receive events
+  that happened before it existed.
+
+### Changed
+
+- **iOS geofencing moved from the legacy region API to `CLMonitor`.** The
+  initial ENTER comes from `.satisfied`. `CLMonitor` diagnostics
+  (`conditionUnsupported`, `conditionLimitExceeded`, authorization) now arrive
+  as `geofenceError` instead of nothing. Persisted conditions for geofences
+  that no longer exist are pruned. Regions registered by earlier versions are
+  stopped once at startup.
+- **iOS stationary area on `CLMonitor` too.** Leaving it triggers speed
+  re-acquisition, as `didExitRegion` did. If the platform refuses the
+  condition, rest is still left by the existing distance check on each fix.
+
+### Added
+
+- **Native start-up on launches that never load the WebView.** With the
+  Capacitor 9 SwiftUI template the plugin only loads once `CapacitorView` is
+  on screen, and a background relaunch for a location event may never put it
+  there. The plugin now starts itself natively on `didFinishLaunching`; the
+  host app adds nothing.
+  - It rebuilds the geofence monitor.
+  - With `stopOnTerminate: false`, it resumes a shift that was running, as
+    Android already did.
+  - Geofence events that arrive with no plugin attached are stored (the newest
+    50) and handed to JS at the next load. Android does the same for
+    transitions that Play services delivers to a process where the plugin
+    never loaded.
+- **Android re-registers geofences on boot**, since Play services forgets them
+  on reboot.
+
+### Fixed
+
+- **iOS: an EXIT that relaunched the app was dropped.** The set of regions the
+  plugin was inside lived in memory only, so after a relaunch the EXIT looked
+  like an initial "outside" reading. It, and pending dwells, are now
+  persisted. The bug came with the `CLMonitor` migration in this same release
+  and never shipped.
+
+### Not verified on a device
+
+The simulator stops monitoring a terminated app, and the iOS 27 simulator
+cannot monitor circular geofences at all. So these paths are covered by unit
+tests only: the background relaunch with no scene, the native shift resume,
+geofencing on iOS 27, and the Android boot re-registration. The geofencing E2E
+runs on the iOS 26 simulator.
+
 ## [4.1.2] - 2026-11-11
 
 ### Fixed
@@ -363,6 +428,7 @@ Four of the corrections below change what a consumer observes, so this is a
 
 [#50]: https://github.com/gachlab/capacitor-background-geolocation/issues/50
 [#67]: https://github.com/gachlab/capacitor-background-geolocation/issues/67
+[5.0.0]: https://github.com/gachlab/capacitor-background-geolocation/releases/tag/v5.0.0
 [4.1.2]: https://github.com/gachlab/capacitor-background-geolocation/releases/tag/v4.1.2
 [4.1.1]: https://github.com/gachlab/capacitor-background-geolocation/releases/tag/v4.1.1
 [4.1.0]: https://github.com/gachlab/capacitor-background-geolocation/releases/tag/v4.1.0
