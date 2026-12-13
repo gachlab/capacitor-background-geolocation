@@ -11,8 +11,8 @@ import CoreLocation
  * (the iOS 27.2 simulator), that surfaces as a `geofenceError`, not silence.
  *
  * iOS geofence monitoring is app-wide capped at 20 conditions. One slot is reserved
- * for the stationary-detection region (`BGStationaryRegion`, monitored on the
- * provider's own manager), leaving **19** user-defined geofences. `add` enforces
+ * for the stationary-detection area (`BGStationaryRegion`, on the provider's own
+ * `CLMonitor`), leaving **19** user-defined geofences. `add` enforces
  * this cap and surfaces a `BGGeofenceError` for any geofence that doesn't fit,
  * instead of silently failing.
  *
@@ -31,7 +31,7 @@ public final class GeofenceManager {
 
     public static let shared = GeofenceManager()
 
-    /// 20 app-wide region slots minus one reserved for `BGStationaryRegion`.
+    /// 20 app-wide condition slots minus one reserved for `BGStationaryRegion`.
     private static let maxUserGeofences = 19
 
     // Invoked with the domain GeoEvent + the triggering platform location on each transition.

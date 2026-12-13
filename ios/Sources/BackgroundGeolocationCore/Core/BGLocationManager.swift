@@ -23,10 +23,6 @@ public final class BGLocationManager: NSObject {
         return locationManager.location
     }
 
-    public var monitoredRegions: Set<CLRegion> {
-        return locationManager.monitoredRegions
-    }
-
     // MARK: - Forwarded CLLocationManager properties
 
     public var distanceFilter: CLLocationDistance {
@@ -90,24 +86,6 @@ public final class BGLocationManager: NSObject {
         runOnMain { self.locationManager.stopMonitoringSignificantLocationChanges() }
     }
 
-    // MARK: - Region monitoring
-
-    public func startMonitoring(region: CLCircularRegion) {
-        runOnMain { self.locationManager.startMonitoring(for: region) }
-    }
-
-    public func stopMonitoring(region: CLCircularRegion) {
-        runOnMain { self.locationManager.stopMonitoring(for: region) }
-    }
-
-    public func stopMonitoringAllRegions() {
-        runOnMain {
-            for region in self.locationManager.monitoredRegions {
-                self.locationManager.stopMonitoring(for: region)
-            }
-        }
-    }
-
     // MARK: - Authorization
 
     public func requestAlwaysAuthorization() {
@@ -160,13 +138,6 @@ extension BGLocationManager: CLLocationManagerDelegate {
             let bgLoc = BGLocation.from(clLocation: loc)
             delegate.onLocationChanged(bgLoc)
         }
-    }
-
-    public func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
-        guard let delegate = delegate else { return }
-        let clLoc = manager.location ?? CLLocation(latitude: 0, longitude: 0)
-        let bgLoc = BGLocation.from(clLocation: clLoc)
-        delegate.onStationaryChanged(bgLoc)
     }
 
     public func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {

@@ -55,11 +55,14 @@ final class CLMonitorGeofenceBackend {
 
     deinit { eventsTask?.cancel() }
 
-    func add(id: String, latitude: Double, longitude: Double, radius: Double) {
+    /// `assumingInside: false` (geofences) makes a device already inside report
+    /// `.satisfied` → initial ENTER. `true` (the stationary area, added where the device
+    /// stands) reports only the move out, as `.unsatisfied`.
+    func add(id: String, latitude: Double, longitude: Double, radius: Double, assumingInside: Bool = false) {
         let center = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
         enqueue { monitor in
             let condition = CLMonitor.CircularGeographicCondition(center: center, radius: radius)
-            await monitor.add(condition, identifier: id, assuming: .unsatisfied)
+            await monitor.add(condition, identifier: id, assuming: assumingInside ? .satisfied : .unsatisfied)
         }
     }
 
