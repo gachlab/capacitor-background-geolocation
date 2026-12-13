@@ -128,11 +128,16 @@ set -e
 
 PASS=$(grep -c "Test Case '.*' passed (" "${LOG}" 2>/dev/null || true); PASS=${PASS:-0}
 FAILN=$(grep -c "Test Case '.*' failed (" "${LOG}" 2>/dev/null || true); FAILN=${FAILN:-0}
+SKIPN=$(grep -c "Test Case '.*' skipped (" "${LOG}" 2>/dev/null || true); SKIPN=${SKIPN:-0}
 
 echo ""
 echo "────────────────────────────────────────"
 if [ "${XCODE_EXIT}" -eq 0 ] && [ "${FAILN}" -eq 0 ] && [ "${PASS}" -gt 0 ]; then
-  echo "✓ Geofencing iOS E2E PASSED (${PASS} passed)"
+  echo "✓ Geofencing iOS E2E PASSED (${PASS} passed, ${SKIPN} skipped)"
+  if [ "${SKIPN}" -gt 0 ]; then
+    echo "  ⚠ skipped tests (platform cannot monitor geofences — e.g. iOS 27 simulator):"
+    grep -E "Test Case '.*' skipped \\(|XCTSkip|Test skipped" "${LOG}" | sort -u | head -10 || true
+  fi
   exit 0
 else
   echo "✗ Geofencing iOS E2E FAILED (passed=${PASS}, failed=${FAILN})"
