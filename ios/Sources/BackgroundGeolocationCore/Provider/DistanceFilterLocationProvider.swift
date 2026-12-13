@@ -16,7 +16,8 @@ public final class DistanceFilterLocationProvider: AbstractLocationProvider, CLL
     private var isMoving = false
     private var isAcquiringStationaryLocation = false
     private var isAcquiringSpeed = false
-    private var stationaryRegion: CLCircularRegion?
+    /// Where the device came to rest; monitored for exit by `stationaryMonitor`.
+    private var stationaryArea: StationaryArea?
     private var stationarySince: Date?
     private var bestLocation: BGLocation?
     private var acquisitionStartTime: Date?
@@ -27,6 +28,9 @@ public final class DistanceFilterLocationProvider: AbstractLocationProvider, CLL
     // MARK: - Lifecycle
 
     public override func onCreate() {
+        Self.releaseLegacyStationaryRegion()
+        Self.stationaryOwner = self
+        Self.stationaryMonitor.prune(keeping: [])  // a fresh provider is not at rest yet
         runOnMain {
             self.locationManager.delegate = self
             self.locationManager.allowsBackgroundLocationUpdates = true
@@ -130,8 +134,10 @@ public final class DistanceFilterLocationProvider: AbstractLocationProvider, CLL
         }
     }
 
-    public func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
-        guard let sr = stationaryRegion, region.identifier == sr.identifier else { return }
+    /// `CLMonitor` reported the device outside the stationary area: leave rest and
+    /// re-acquire speed (what legacy `didExitRegion` used to trigger).
+    private func onLeftStationaryArea() {
+        guard stationaryArea != nil else { return }
         removeStationaryRegion()
         isAcquiringSpeed = true
         acquisitionStartTime = Date()
@@ -246,11 +252,11 @@ public final class DistanceFilterLocationProvider: AbstractLocationProvider, CLL
             }
 
             // Check if moved beyond stationary region
-            if let sr = stationaryRegion {
+            if let area = stationaryArea {
                 let regionCenter = BGLocation()
-                regionCenter.latitude = sr.center.latitude
-                regionCenter.longitude = sr.center.longitude
-                if bgLoc.isBeyond(regionCenter, radius: sr.radius) {
+                regionCenter.latitude = area.latitude
+                regionCenter.longitude = area.longitude
+                if bgLoc.isBeyond(regionCenter, radius: area.radius) {
                     removeStationaryRegion()
                     isAcquiringStationaryLocation = true
                     acquisitionStartTime = Date()
@@ -262,29 +268,59 @@ public final class DistanceFilterLocationProvider: AbstractLocationProvider, CLL
         }
     }
 
-    // MARK: - Stationary region
+    // MARK: - Stationary area (CLMonitor)
+
+    private struct StationaryArea {
+        let latitude: Double
+        let longitude: Double
+        let radius: Double
+    }
+
+    private static let stationaryId = "BGStationaryRegion"
+
+    /// One `CLMonitor` per name may exist at a time, while providers can be rebuilt,
+    /// so the monitor is process-wide and delivers to the provider that owns it now.
+    private static weak var stationaryOwner: DistanceFilterLocationProvider?
+    private static let stationaryMonitor = CLMonitorGeofenceBackend(
+        name: "gachlabStationary",  // CLMonitor throws on a non-alphanumeric name
+        onState: { id, inside in
+            guard id == stationaryId, !inside else { return }
+            stationaryOwner?.onLeftStationaryArea()
+        },
+        onError: { id, message in
+            // Without the exit trigger, rest is still left by the `isBeyond` check on
+            // significant-change fixes; report it, don't fail tracking.
+            NSLog("[BackgroundGeolocation] stationary area not monitored (%@): %@", id, message)
+        }
+    )
 
     private func startMonitoringStationary(at location: BGLocation) {
         guard let lat = location.latitude, let lon = location.longitude else { return }
         let radius = config.stationaryRadius ?? 50
-        let center = CLLocationCoordinate2D(latitude: lat, longitude: lon)
-        let region = CLCircularRegion(
-            center: center,
-            radius: radius,
-            identifier: "BGStationaryRegion"
+        stationaryArea = StationaryArea(latitude: lat, longitude: lon, radius: radius)
+        Self.stationaryOwner = self
+        // Added where the device stands: assume inside, so only the move out reports.
+        Self.stationaryMonitor.add(
+            id: Self.stationaryId, latitude: lat, longitude: lon, radius: radius, assumingInside: true
         )
-        region.notifyOnExit = true
-        region.notifyOnEntry = false
-        stationaryRegion = region
-        locationManager.startMonitoring(for: region)
     }
 
     private func removeStationaryRegion() {
-        if let region = stationaryRegion {
-            locationManager.stopMonitoring(for: region)
-            stationaryRegion = nil
+        if stationaryArea != nil {
+            Self.stationaryMonitor.remove(ids: [Self.stationaryId])
+            stationaryArea = nil
         }
         stationarySince = nil
+    }
+
+    /// One-time cleanup, not a monitoring path: plugin versions before `CLMonitor`
+    /// registered the stationary area as a legacy region, which iOS keeps across app
+    /// updates (holding a slot and waking the app). Stop it.
+    private static func releaseLegacyStationaryRegion() {
+        let manager = LocationManagerFactory.make()
+        manager.monitoredRegions
+            .filter { $0.identifier == stationaryId }
+            .forEach { manager.stopMonitoring(for: $0) }
     }
 
     // MARK: - Distance filter calculation

@@ -49,7 +49,7 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
                 GeofenceTransition.DWELL -> ServiceEvent.GeofenceDwell(geoEvent.geofenceId, triggerLocation)
                 null -> null
             }
-            serviceEvent?.let { GeofenceManager.dispatch(it) }
+            serviceEvent?.let { GeofenceManager.dispatch(context, it) }
         }
     }
 

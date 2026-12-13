@@ -32,8 +32,8 @@ public final class BGConfig: NSObject, NSCopying {
      * iOS-only background survival fallback strategy.
      * - `"significantChanges"` (default when saveBatteryOnBackground=true): uses
      *   `startMonitoringSignificantLocationChanges()` which survives app kill.
-     * - `"regionMonitoring"`: uses `startMonitoring(for:)` on a geofence around
-     *   the last known position to wake the app when the user moves significantly.
+     * - `"regionMonitoring"`: accepted for compatibility; behaves like
+     *   `"significantChanges"` (it never registered a region of its own).
      * - `"none"`: no fallback; rely on `startOnBoot` / BootReceiver equivalents.
      * Fires a `iosFallbackActivated` plugin event when the fallback activates.
      */

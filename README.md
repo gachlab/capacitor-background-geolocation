@@ -5,9 +5,9 @@
 
 [![npm version](https://img.shields.io/npm/v/@gachlab/capacitor-background-geolocation.svg)](https://www.npmjs.com/package/@gachlab/capacitor-background-geolocation)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Capacitor](https://img.shields.io/badge/Capacitor-8%2B-119EFF.svg)](https://capacitorjs.com/)
+[![Capacitor](https://img.shields.io/badge/Capacitor-9%2B-119EFF.svg)](https://capacitorjs.com/)
 
-Capacitor 8+ plugin for accurate background geolocation tracking on iOS and Android.
+Capacitor 9+ plugin for accurate background geolocation tracking on iOS and Android.
 
 **v3** exposes a **composed facade**: instead of ~46 flat methods and stringly-typed
 `addListener` calls, you get cohesive sub-APIs (`bg.tracking`, `bg.locations`,
@@ -43,6 +43,24 @@ Add to `ios/App/App/Info.plist`:
   <string>fetch</string>
 </array>
 ```
+
+### Launches without the WebView
+
+Nothing to add to your `AppDelegate`. With the Capacitor 9 SwiftUI template the
+bridge — and so the plugin — only loads once `CapacitorView` is on screen, and a
+relaunch for a location event may never put it there. The plugin therefore starts
+natively on every launch:
+
+- it rebuilds its `CLMonitor`s, so the geofence or stationary-area event that
+  woke the app is received;
+- with `survival.stopOnTerminate: false`, a shift that was running when the
+  process went away resumes natively (locations are still sent to your `url`);
+- geofence events that arrive while no plugin is loaded are stored (the newest 50)
+  and delivered to your listeners at the next load.
+
+Android does the same with the last point (a Play services broadcast can start the
+process on its own), and re-registers geofences after a reboot, since Play
+services forgets them.
 
 ## Android setup
 
@@ -309,9 +327,9 @@ throw `CapabilityError` — gate with `bg.supports('driverIntelligence')`.
 
 ## Compatibility
 
-- Capacitor `>=8.0.0`
-- iOS `>=14.0`
-- Android API `>=23` (Android 6.0)
+- Capacitor `>=9.0.0`
+- iOS `>=17.0` — geofencing uses `CLMonitor`, which needs iOS 17 (Capacitor 9 itself allows 16)
+- Android API `>=26` (Android 8.0)
 - Web: foreground only via `navigator.geolocation`
 
 ## Migration

@@ -84,7 +84,9 @@ jobs:
           profile: Nexus 6
           avd-name: android-e2e
           force-avd-creation: false
-          emulator-options: -no-window -no-audio -no-boot-anim
+          # The self-hosted runner reuses one AVD across repos; never write its
+          # snapshot back, or the next job inherits whatever app/state this one left.
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot-save
           enable-hw-acceleration: true
           script: >-
             .github/scripts/e2e-background-survival.sh &&
@@ -117,10 +119,15 @@ jobs:
 
   ios:
     name: iOS — unit tests + E2E
-    runs-on: macos-15
+    # Capacitor 9 requires Xcode 27+, which the GitHub-hosted macos-15 image does not
+    # ship. Same self-hosted Mac mini as the Android job and as the iOS jobs of the
+    # other gachlab plugins (warm simulators and SPM cache between runs).
+    runs-on: [self-hosted, mac-mini]
     timeout-minutes: 60
     needs: web
     steps:
+      - name: Setup PATH
+        run: echo "/opt/homebrew/bin" >> $GITHUB_PATH
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
@@ -155,6 +162,12 @@ jobs:
       - name: E2E driving events
         run: .github/scripts/e2e-ios-driving-events.sh
       - name: E2E geofencing
+        # Pinned to iOS 26: the iOS 27 simulator's locationd does not offer the
+        # circular fence type at all (CLMonitor reports conditionUnsupported), so
+        # on it every geofence test can only skip. Needs the iOS 26 runtime on
+        # the runner.
+        env:
+          SIMULATOR_OS: iOS-26
         run: .github/scripts/e2e-ios-geofencing.sh
       - name: Upload xcresult on failure
         if: failure()

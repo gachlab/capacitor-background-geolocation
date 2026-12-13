@@ -18,6 +18,10 @@
 
 set -euo pipefail
 
+# Taps resolve buttons by HTML id from the live UI tree, so they survive
+# layout shifts (e.g. Capacitor 9 edge-to-edge) and other screen sizes.
+. "$(dirname "$0")/lib/tap-id.sh"
+
 APK=$(find example-app/android/app/build/outputs/apk/debug -name "*.apk" | head -1)
 PACKAGE="com.gachlab.capacitor.backgroundgeolocation.example"
 ACTIVITY=".MainActivity"
@@ -70,14 +74,13 @@ adb shell wm dismiss-keyguard || true
 sleep 1
 
 # Nexus 6 emulator: 1440x2560 px at 3.5x density.
-# Button row center: y=567 physical px (UIAutomator bounds [511,623]). Configure x≈200, Start x≈450.
 echo "→ Tapping Configure"
-adb shell input tap 200 567
+tap_id configure
 
 sleep 2
 
 echo "→ Tapping Start"
-adb shell input tap 450 567
+tap_id start
 sleep 3
 
 # ── inject GPS fixes (foreground) ─────────────────────────────────────────────

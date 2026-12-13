@@ -3,14 +3,14 @@ import PackageDescription
 
 let package = Package(
     name: "GachlabCapacitorBackgroundGeolocation",
-    platforms: [.iOS(.v14)],
+    platforms: [.iOS(.v17)],
     products: [
         .library(
             name: "GachlabCapacitorBackgroundGeolocation",
             targets: ["BackgroundGeolocationPlugin"])
     ],
     dependencies: [
-        .package(url: "https://github.com/ionic-team/capacitor-swift-pm.git", from: "8.0.0")
+        .package(url: "https://github.com/ionic-team/capacitor.git", from: "9.0.0")
     ],
     targets: [
         .target(
@@ -25,12 +25,19 @@ let package = Package(
                 .linkedFramework("UserNotifications")
             ]
         ),
+        // ObjC only because Swift has no `+load`: runs the native start-up on
+        // every launch (see BGBootstrap). Linked through the plugin target.
+        .target(
+            name: "BackgroundGeolocationBootstrap",
+            path: "ios/Sources/BackgroundGeolocationBootstrap",
+            linkerSettings: [.linkedFramework("UIKit")]
+        ),
         .target(
             name: "BackgroundGeolocationPlugin",
             dependencies: [
-                .product(name: "Capacitor", package: "capacitor-swift-pm"),
-                .product(name: "Cordova", package: "capacitor-swift-pm"),
-                "BackgroundGeolocationCore"
+                .product(name: "Capacitor", package: "capacitor"),
+                "BackgroundGeolocationCore",
+                "BackgroundGeolocationBootstrap"
             ],
             path: "ios/Sources/BackgroundGeolocationPlugin"),
         .testTarget(

@@ -5,18 +5,21 @@ import Foundation
 import CoreLocation
 
 /**
- * Manages user-defined geofences using CLLocationManager region monitoring.
+ * Manages user-defined geofences, monitored with `CLMonitor`
+ * (`CLMonitorGeofenceBackend`). Legacy `CLLocationManager` region monitoring is not
+ * used for geofences. Where the platform cannot monitor circular geofences at all
+ * (the iOS 27.2 simulator), that surfaces as a `geofenceError`, not silence.
  *
- * iOS region monitoring is app-wide capped at 20 regions. One slot is reserved
- * for the stationary-detection region (`BGStationaryRegion`, monitored on the
- * provider's own manager), leaving **19** user-defined geofences. `add` enforces
+ * iOS geofence monitoring is app-wide capped at 20 conditions. One slot is reserved
+ * for the stationary-detection area (`BGStationaryRegion`, on the provider's own
+ * `CLMonitor`), leaving **19** user-defined geofences. `add` enforces
  * this cap and surfaces a `BGGeofenceError` for any geofence that doesn't fit,
  * instead of silently failing.
  *
  * Parity notes vs. Android (GMS):
- *  - **Initial ENTER**: GMS supports `INITIAL_TRIGGER_ENTER`. iOS region monitoring
- *    only reports *transitions*, so we call `requestState(for:)` after registering
- *    and synthesise an ENTER from `didDetermineState(.inside)` when already inside.
+ *  - **Initial ENTER**: GMS supports `INITIAL_TRIGGER_ENTER`. Conditions are added
+ *    assuming `.unsatisfied`, so `CLMonitor` reports `.satisfied` for one the device
+ *    is already inside — that is the initial ENTER.
  *  - **Dwell**: GMS dwell is OS-level and survives suspension. iOS has no native
  *    dwell, so we record the enter timestamp and fire DWELL from whichever comes
  *    first — a foreground Timer (fast path) or `evaluateDwell(now:location:)` driven
@@ -24,37 +27,62 @@ import CoreLocation
  *
  * Geofences are persisted in UserDefaults and re-registered on startup.
  */
-public final class GeofenceManager: NSObject, CLLocationManagerDelegate {
+public final class GeofenceManager {
 
     public static let shared = GeofenceManager()
 
-    /// 20 app-wide region slots minus one reserved for `BGStationaryRegion`.
+    /// 20 app-wide condition slots minus one reserved for `BGStationaryRegion`.
     private static let maxUserGeofences = 19
 
     // Invoked with the domain GeoEvent + the triggering platform location on each transition.
     public var eventListener: ((GeoEvent, BGLocation?) -> Void)?
 
-    private let locationManager = LocationManagerFactory.make()
+    /// CLMonitor throws on a non-alphanumeric name.
+    private static let monitorName = "gachlabGeofences"
+    private var monitor: CLMonitorGeofenceBackend!
     private var geofences: [String: BGGeofence] = [:]
 
-    /// Geofences we have actually handed to CLLocationManager (synchronous mirror
-    /// of `monitoredRegions`, which updates asynchronously). Used to enforce the cap.
+    /// Geofences handed to `CLMonitor` (synchronous mirror of its identifiers, which
+    /// are only readable asynchronously). Used to enforce the cap.
     private var monitoredIds: Set<String> = []
-    /// Regions the device is currently inside — dedups ENTER between
-    /// `didEnterRegion` and `didDetermineState(.inside)`.
-    private var insideRegions: Set<String> = []
+    /// Geofences the device is currently inside — dedups repeated `.satisfied`
+    /// reports (e.g. on re-registration at launch).
+    ///
+    /// Persisted: an EXIT is only emitted for a region we were inside, and the
+    /// launch that matters most is a fresh process woken FOR that exit. Kept in
+    /// memory alone, the set is empty there and the exit is taken for an initial
+    /// "outside" reading and dropped.
+    private var insideRegions: Set<String> = [] {
+        didSet { UserDefaults.standard.set(Array(insideRegions), forKey: Self.insideKey) }
+    }
     /// Enter timestamp per pending-dwell region; the single source of truth that a
-    /// DWELL is still owed (cleared once fired, on exit, or on removal).
-    private var dwellEnterAt: [String: Date] = [:]
+    /// DWELL is still owed (cleared once fired, on exit, or on removal). Persisted
+    /// for the same reason: a dwell owed when the process went away is still owed.
+    private var dwellEnterAt: [String: Date] = [:] {
+        didSet {
+            UserDefaults.standard.set(dwellEnterAt.mapValues { $0.timeIntervalSince1970 }, forKey: Self.dwellKey)
+        }
+    }
     private var dwellTimers: [String: Timer] = [:]
 
     private static let userDefaultsKey = "gachlab_geofences"
+    private static let insideKey = "gachlab_geofences_inside"
+    private static let dwellKey = "gachlab_geofences_dwell_since"
 
-    private override init() {
-        super.init()
-        locationManager.delegate = self
+    private init() {
         loadFromDefaults()
+        monitor = CLMonitorGeofenceBackend(
+            name: Self.monitorName,
+            onState: { [weak self] id, inside in self?.handleState(id: id, inside: inside) },
+            onError: { id, message in Self.postError(id: id, message: message) }
+        )
+        Self.releaseRegionsFromEarlierVersions(ids: Set(geofences.keys))
+        monitor.prune(keeping: Set(geofences.keys))
         reRegisterMonitored()
+        // A dwell that was owed when the last process ended: its timer died with
+        // it. Fires at the latest one loitering delay from now, or earlier from
+        // `evaluateDwell` once a fix shows the delay has passed.
+        dwellEnterAt.keys.compactMap { geofences[$0] }.forEach { startDwellTimer(for: $0) }
     }
 
     // MARK: - Public API
@@ -75,11 +103,7 @@ public final class GeofenceManager: NSObject, CLLocationManagerDelegate {
             monitoredIds.remove(id)
         }
         persistToDefaults()
-        // stopMonitoring is async; derive the actual regions from monitoredRegions.
-        locationManager.monitoredRegions
-            .compactMap { $0 as? CLCircularRegion }
-            .filter { toRemove.contains($0.identifier) }
-            .forEach { locationManager.stopMonitoring(for: $0) }
+        monitor.remove(ids: toRemove)
     }
 
     public func getAll() -> [BGGeofence] { Array(geofences.values) }
@@ -101,41 +125,13 @@ public final class GeofenceManager: NSObject, CLLocationManagerDelegate {
         }
     }
 
-    // MARK: - CLLocationManagerDelegate
-
-    public func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
-        guard let gf = geofences[region.identifier] else { return }
-        handleEntered(gf)
-    }
-
-    public func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
-        guard let gf = geofences[region.identifier] else { return }
-        handleExited(gf)
-    }
-
-    /// Response to `requestState(for:)` — gives us the current state right after we
-    /// start monitoring, so we can synthesise the initial ENTER GMS would deliver.
-    public func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {
-        guard let gf = geofences[region.identifier] else { return }
-        switch state {
-        case .inside:  handleEntered(gf)
-        case .outside: handleExited(gf)   // no-op unless we believed we were inside
-        case .unknown: break
-        @unknown default: break
-        }
-    }
-
-    public func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: Error) {
-        if let region = region {
-            NotificationCenter.default.post(
-                name: .BGGeofenceError,
-                object: nil,
-                userInfo: ["id": region.identifier, "message": error.localizedDescription]
-            )
-        }
-    }
-
     // MARK: - Transition handling (idempotent)
+
+    /// `CLMonitor` state for a condition: inside → ENTER, outside → EXIT (if we were inside).
+    private func handleState(id: String, inside: Bool) {
+        guard let gf = geofences[id] else { return }
+        if inside { handleEntered(gf) } else { handleExited(gf) }
+    }
 
     private func handleEntered(_ gf: BGGeofence) {
         guard !insideRegions.contains(gf.id) else { return }
@@ -161,25 +157,34 @@ public final class GeofenceManager: NSObject, CLLocationManagerDelegate {
     private func startMonitoring(_ gf: BGGeofence) {
         // Enforce the app-wide cap (re-adding an already-monitored id just replaces).
         if !monitoredIds.contains(gf.id) && monitoredIds.count >= Self.maxUserGeofences {
-            NotificationCenter.default.post(
-                name: .BGGeofenceError,
-                object: nil,
-                userInfo: [
-                    "id": gf.id,
-                    "message": "iOS geofence limit reached (max \(Self.maxUserGeofences)); not monitoring \(gf.id)"
-                ]
+            Self.postError(
+                id: gf.id,
+                message: "iOS geofence limit reached (max \(Self.maxUserGeofences)); not monitoring \(gf.id)"
             )
             return
         }
 
-        let coordinate = CLLocationCoordinate2D(latitude: gf.latitude, longitude: gf.longitude)
-        let region = CLCircularRegion(center: coordinate, radius: gf.radius, identifier: gf.id)
-        region.notifyOnEntry = gf.notifyOnEntry || gf.notifyOnDwell
-        region.notifyOnExit  = gf.notifyOnExit
-        locationManager.startMonitoring(for: region)
+        monitor.add(id: gf.id, latitude: gf.latitude, longitude: gf.longitude, radius: gf.radius)
         monitoredIds.insert(gf.id)
-        // Synthesise the initial ENTER if we're already inside (GMS INITIAL_TRIGGER_ENTER).
-        locationManager.requestState(for: region)
+    }
+
+    /// One-time cleanup, not a monitoring path: plugin versions before `CLMonitor`
+    /// registered geofences as legacy `CLCircularRegion`s, which iOS keeps across app
+    /// updates — holding slots and waking the app. Stop ours (only our geofence ids:
+    /// the stationary region lives in the same app-wide set).
+    private static func releaseRegionsFromEarlierVersions(ids: Set<String>) {
+        let manager = LocationManagerFactory.make()
+        manager.monitoredRegions
+            .filter { ids.contains($0.identifier) }
+            .forEach { manager.stopMonitoring(for: $0) }
+    }
+
+    private static func postError(id: String, message: String) {
+        NotificationCenter.default.post(
+            name: .BGGeofenceError,
+            object: nil,
+            userInfo: ["id": id, "message": message]
+        )
     }
 
     private func reRegisterMonitored() {
@@ -230,11 +235,19 @@ public final class GeofenceManager: NSObject, CLLocationManagerDelegate {
     }
 
     private func loadFromDefaults() {
-        guard let dataArray = UserDefaults.standard.array(forKey: Self.userDefaultsKey) as? [Data] else { return }
-        dataArray.forEach {
+        let defaults = UserDefaults.standard
+        (defaults.array(forKey: Self.userDefaultsKey) as? [Data] ?? []).forEach {
             if let gf = try? JSONDecoder().decode(BGGeofence.self, from: $0) {
                 geofences[gf.id] = gf
             }
         }
+        // Only for geofences that still exist: the list can be cleared without
+        // this manager (the example app's UI-test reset does exactly that).
+        let inside = defaults.stringArray(forKey: Self.insideKey) ?? []
+        insideRegions = Set(inside.filter { geofences[$0] != nil })
+        let dwell = defaults.dictionary(forKey: Self.dwellKey) as? [String: Double] ?? [:]
+        dwellEnterAt = dwell
+            .filter { geofences[$0.key] != nil }
+            .mapValues { Date(timeIntervalSince1970: $0) }
     }
 }

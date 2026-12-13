@@ -2,6 +2,7 @@
 // Copyright (c) 2026 gachlab
 
 import XCTest
+import CoreLocation
 
 // End-to-end driving-events tests for iOS Simulator.
 //
@@ -83,15 +84,17 @@ final class DrivingEventsE2ETests: XCTestCase {
     // already inside the region when it registers.
 
     // Initial ENTER (GMS INITIAL_TRIGGER_ENTER parity): registering a geofence the
-    // device is already inside must synthesise an ENTER from requestState(.inside).
+    // device is already inside must deliver an ENTER (CLMonitor reports .satisfied;
+    // legacy monitoring synthesises it from requestState(.inside)).
     // The 4 s loiteringDelay then fires a foreground DWELL via the Timer fast-path.
     func testGeofenceInitialEnterAndDwell() throws {
         tapConfigure()
         tapStart()
         clearGeofences()
         tapGeofenceButton("GF: enter-here")
-        XCTAssert(waitForEvent("event:geofenceEnter", timeout: 30),
-                  "initial ENTER (already-inside) not synthesised")
+        // Called outside XCTAssert: it would catch the XCTSkip as a failure.
+        let entered = try waitForEnterOrSkipIfUnsupported(timeout: 30)
+        XCTAssert(entered, "initial ENTER (already-inside) not synthesised")
         XCTAssert(waitForEvent("event:geofenceDwell", timeout: 30),
                   "DWELL not fired after loiteringDelay")
         clearGeofences()
@@ -105,7 +108,9 @@ final class DrivingEventsE2ETests: XCTestCase {
         tapStart()
         clearGeofences()
         tapGeofenceButton("GF: 21 geofences")
-        XCTAssert(waitForEvent("event:geofenceError", timeout: 30),
+        // Match the cap's own message: a platform that rejects every geofence also
+        // emits geofenceError, which must not count as the cap working.
+        XCTAssert(waitForEvent("limit reached", timeout: 30),
                   "geofence limit (>19) did not surface a geofenceError")
         clearGeofences()
     }
@@ -118,7 +123,8 @@ final class DrivingEventsE2ETests: XCTestCase {
         tapStart()
         clearGeofences()
         tapGeofenceButton("GF: enter-here")
-        XCTAssert(waitForEvent("event:geofenceEnter", timeout: 30), "ENTER not fired before backgrounding")
+        let entered = try waitForEnterOrSkipIfUnsupported(timeout: 30)
+        XCTAssert(entered, "ENTER not fired before backgrounding")
         // Background before the 4 s Timer would fire, then let injected fixes drive dwell.
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 8)
@@ -128,7 +134,56 @@ final class DrivingEventsE2ETests: XCTestCase {
         clearGeofences()
     }
 
+    // The case the native start-up exists for (Capacitor 9). With the SwiftUI
+    // template the plugin loads only once the bridge view appears, so a
+    // transition that happens while the app is not running reached nothing: the
+    // CLMonitor was rebuilt too late, and its event went out before JavaScript
+    // subscribed. Now the monitor is rebuilt at launch, the event is stored, and
+    // it is handed over (retained) once the plugin loads.
+    //
+    // Run on its own, with the script's GPS loop stopped: it drives the location
+    // itself, and the loop would put the device back inside the region.
+    func testGeofenceExitWhileTerminatedReachesJavaScriptOnNextLaunch() throws {
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 37.3349, longitude: -122.009))
+        tapConfigure()
+        tapStart()
+        clearGeofences()
+        tapGeofenceButton("GF: enter-here")
+        let entered = try waitForEnterOrSkipIfUnsupported(timeout: 30)
+        XCTAssert(entered, "ENTER not fired before terminating")
+
+        app.terminate()
+        // ~7 km north: well outside the 200 m region.
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 37.40, longitude: -122.009))
+        Thread.sleep(forTimeInterval: 15)
+
+        // No reset argument: it would wipe the stored geofences before the
+        // monitor is rebuilt, which is exactly what must survive here.
+        app.launchArguments = []
+        app.activate()
+        XCTAssert(app.webViews.firstMatch.waitForExistence(timeout: 20), "WebView did not load after relaunch")
+        XCTAssert(waitForEvent("event:geofenceExit", timeout: 30),
+                  "EXIT that happened while terminated never reached JavaScript")
+        clearGeofences()
+    }
+
     // MARK: - Geofence helpers
+
+    /// Waits for the ENTER of "GF: enter-here". If the platform instead reports that it
+    /// cannot monitor circular geofences at all — the iOS 27 simulator does: CLMonitor
+    /// flags `conditionUnsupported`, legacy monitoring fails with "unsupported fence
+    /// type" — the plugin surfaces it as a geofenceError and the test is skipped, since
+    /// no ENTER/DWELL can ever arrive there.
+    private func waitForEnterOrSkipIfUnsupported(timeout: TimeInterval) throws -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if waitForEvent("event:geofenceEnter", timeout: 1) { return true }
+            if waitForEvent("condition unsupported", timeout: 1) {
+                throw XCTSkip("This platform does not support circular geofence monitoring (conditionUnsupported)")
+            }
+        }
+        return false
+    }
 
     private func tapGeofenceButton(_ label: String) {
         tapWebButton(label, timeout: 10)
@@ -185,7 +240,9 @@ final class DrivingEventsE2ETests: XCTestCase {
         sleep(2)
 
         // Verify service actually started — the 'start' event sets service-status to "running"
-        let statusPred = NSPredicate(format: "label == 'running'")
+        // Newer WebKit exposes the inline "Status: <span>" line as one static
+        // text, so accept the whole line as well as the bare span value.
+        let statusPred = NSPredicate(format: "label == 'running' OR label CONTAINS 'Status: running'")
         let statusEl = webView.staticTexts.matching(statusPred).firstMatch
         if !statusEl.waitForExistence(timeout: 15) {
             // Dump accessibility tree to diagnose
