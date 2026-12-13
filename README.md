@@ -310,7 +310,7 @@ throw `CapabilityError` — gate with `bg.supports('driverIntelligence')`.
 ## Compatibility
 
 - Capacitor `>=9.0.0`
-- iOS `>=16.0`
+- iOS `>=17.0` — geofencing uses `CLMonitor`, which needs iOS 17 (Capacitor 9 itself allows 16)
 - Android API `>=26` (Android 8.0)
 - Web: foreground only via `navigator.geolocation`
 

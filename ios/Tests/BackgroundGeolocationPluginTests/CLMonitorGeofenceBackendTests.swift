@@ -7,7 +7,6 @@ import CoreLocation
 
 /// How a `CLMonitor` condition state becomes a geofence transition. `.satisfied` for a
 /// condition added with `assuming: .unsatisfied` is what yields the initial ENTER.
-@available(iOS 17.0, *)
 final class CLMonitorGeofenceBackendTests: XCTestCase {
 
     func testSatisfiedMeansInside() {

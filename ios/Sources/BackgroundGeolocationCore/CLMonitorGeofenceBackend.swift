@@ -5,23 +5,22 @@ import Foundation
 import CoreLocation
 
 /**
- * Geofence monitoring on top of `CLMonitor` (iOS 17+).
+ * Geofence monitoring on top of `CLMonitor` — the plugin's only geofence path
+ * (the plugin requires iOS 17).
  *
- * `CLMonitor` is Apple's replacement for `CLLocationManager` region monitoring;
- * `GeofenceManager` routes through this backend whenever it exists. Platform
+ * `CLMonitor` is Apple's replacement for `CLLocationManager` region monitoring. Platform
  * refusals (`conditionUnsupported`, `conditionLimitExceeded`, authorization) come
  * back as errors instead of a condition that silently never fires — the iOS 27.2
  * simulator, for one, reports every circular condition as unsupported.
  *
  * Conditions are added with `assuming: .unsatisfied`, so a device that is already
  * inside reports `.satisfied` right away — that is the initial ENTER GMS delivers
- * with `INITIAL_TRIGGER_ENTER`, with no `requestState(for:)` needed.
+ * with `INITIAL_TRIGGER_ENTER`.
  *
  * `CLMonitor` is an actor that is created asynchronously; every operation is
  * chained so add/remove keep their call order even before the monitor exists.
  * State changes are reported on the main thread.
  */
-@available(iOS 17.0, *)
 final class CLMonitorGeofenceBackend {
 
     /// `true` = inside, `false` = outside. Called on the main thread.
