@@ -252,6 +252,14 @@ final class ShiftGoneWiringTests: XCTestCase {
 
         postOneFixAndWaitForTheServer()
 
+        // The server counts the request before it answers, and the client handles
+        // the 200 afterwards on its own queue: asserting right away raced that
+        // handler and failed ~1 run in 4. Poll for the clear instead, bounded.
+        let deadline = Date().addingTimeInterval(10)
+        while ShiftGoneDetector.shared.startedAt != nil && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+
         XCTAssertEqual(spy.shiftGoneCount, 0)
         XCTAssertNil(ShiftGoneDetector.shared.startedAt, "a successful POST must clear the run")
     }
