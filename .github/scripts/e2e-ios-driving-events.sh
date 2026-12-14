@@ -90,7 +90,7 @@ fi
 # 2. Build for testing (skip when SKIP_BUILD=1 or artefact already present)
 # ---------------------------------------------------------------------------
 DERIVED="${HOME}/Library/Developer/Xcode/DerivedData"
-XCTEST_PATH=$(find "${DERIVED}" -name "AppUITests.xctest" -path "*/Debug-iphonesimulator/*" 2>/dev/null | head -1 || true)
+XCTEST_PATH=$(find "${DERIVED}/" -name "AppUITests.xctest" -path "*/Debug-iphonesimulator/*" 2>/dev/null | head -1 || true)
 
 if [ "${SKIP_BUILD:-0}" = "1" ] && [ -n "${XCTEST_PATH}" ]; then
   log "Skipping build — using existing: ${XCTEST_PATH}"
@@ -101,12 +101,12 @@ else
     -scheme "${SCHEME}" \
     -destination "id=${UDID}" \
     -quiet
-  XCTEST_PATH=$(find "${DERIVED}" -name "AppUITests.xctest" -path "*/Debug-iphonesimulator/*" 2>/dev/null | head -1)
+  XCTEST_PATH=$(find "${DERIVED}/" -name "AppUITests.xctest" -path "*/Debug-iphonesimulator/*" 2>/dev/null | head -1)
 fi
 
 # Locate the app bundle (Runner app that hosts the XCTest)
 RUNNER_APP=$(dirname "$(dirname "${XCTEST_PATH}")")
-APP_PATH=$(find "${DERIVED}" -name "App.app" -path "*/Debug-iphonesimulator/*" 2>/dev/null | head -1 || true)
+APP_PATH=$(find "${DERIVED}/" -name "App.app" -path "*/Debug-iphonesimulator/*" 2>/dev/null | head -1 || true)
 
 log "Installing app on simulator…"
 xcrun simctl install "${UDID}" "${APP_PATH}"
