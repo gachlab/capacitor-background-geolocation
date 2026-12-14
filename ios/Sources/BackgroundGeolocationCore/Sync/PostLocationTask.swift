@@ -87,6 +87,14 @@ public final class PostLocationTask: LocationPublisher {
         }
     }
 
+    /// Test seam: returns once every location already handed to `add` has been
+    /// processed, its POST answered and fed to `ShiftGoneDetector` included.
+    /// Without it a test can end while its POST is still in flight, and the
+    /// late answer lands in the next test.
+    func waitUntilIdle() {
+        executor.sync {}
+    }
+
     private func processLocation(_ location: BGLocation) {
         var loc = location
 
