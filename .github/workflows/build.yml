@@ -42,17 +42,17 @@ jobs:
 
   android:
     name: Android — unit tests + E2E
-    runs-on: [self-hosted, mac-mini]
+    # Android runs on the always-on Linux desktop (KVM, x86_64 emulator), in parallel with iOS on the mac-mini.
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 20
     needs: web
     env:
-      JAVA_HOME: /Users/gcarrillo/.local/share/mise/installs/java/temurin-21
-      ANDROID_HOME: /Users/gcarrillo/Library/Android/sdk
-      ANDROID_SDK_ROOT: /Users/gcarrillo/Library/Android/sdk
+      JAVA_HOME: /home/gcarrillo/.local/share/mise/installs/java/temurin-21.0.2+13.0.LTS
+      ANDROID_HOME: /home/gcarrillo/Android/Sdk
+      ANDROID_SDK_ROOT: /home/gcarrillo/Android/Sdk
     steps:
       - name: Setup PATH
         run: |
-          echo "/opt/homebrew/bin" >> $GITHUB_PATH
           echo "$JAVA_HOME/bin" >> $GITHUB_PATH
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -80,9 +80,9 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
-          arch: arm64-v8a
+          arch: x86_64
           profile: Nexus 6
-          avd-name: android-e2e
+          avd-name: android-e2e-api30-x86
           force-avd-creation: false
           # The self-hosted runner reuses one AVD across repos; never write its
           # snapshot back, or the next job inherits whatever app/state this one left.
@@ -101,7 +101,7 @@ jobs:
       #   with:
       #     api-level: 34
       #     target: google_apis_playstore
-      #     arch: arm64-v8a
+      #     arch: x86_64
       #     avd-name: pickup-e2e
       #     force-avd-creation: false
       #     emulator-options: -no-window -no-audio -no-boot-anim

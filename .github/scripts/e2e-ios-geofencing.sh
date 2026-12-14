@@ -88,7 +88,7 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
     -destination "id=${UDID}" \
     -quiet
 fi
-APP_PATH=$(find "${DERIVED}" -name "App.app" -path "*/Debug-iphonesimulator/*" 2>/dev/null | head -1)
+APP_PATH=$(find "${DERIVED}/" -name "App.app" -path "*/Debug-iphonesimulator/*" 2>/dev/null | head -1)
 log "Installing ${APP_PATH}…"
 xcrun simctl install "${UDID}" "${APP_PATH}"
 
