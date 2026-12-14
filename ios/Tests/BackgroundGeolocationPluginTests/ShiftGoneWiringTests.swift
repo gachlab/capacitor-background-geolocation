@@ -159,6 +159,10 @@ final class ShiftGoneWiringTests: XCTestCase {
     }
 
     override func tearDown() {
+        // A POST still in flight would answer into the next test and re-arm the
+        // detector there (seen on CI: a 404 from testAFirst404ChangesNothing
+        // landing in testASuccessClearsARunThatWasAboutToExpire).
+        PostLocationTask.shared.waitUntilIdle()
         PostLocationTask.shared.delegate = previousDelegate
         ShiftGoneDetector.shared.reset()
         server?.stop()
@@ -209,6 +213,9 @@ final class ShiftGoneWiringTests: XCTestCase {
             "the POST never reached the server — the wiring cannot be judged",
             file: file, line: line
         )
+        // The server counts the request before it answers; the client handles the
+        // answer later on its own queue. Wait for that, or the assertions race it.
+        PostLocationTask.shared.waitUntilIdle()
     }
 
     // MARK: - It fires through the real path
